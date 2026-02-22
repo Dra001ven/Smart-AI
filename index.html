@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Exam Generator</title>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: #f4f7f6; padding: 20px; max-width: 800px; margin: auto; color: #333; }
+        .card { background: white; padding: 25px; border-radius: 8px; box-shadow: 0 4px 10px rgba(0,0,0,0.1); margin-bottom: 20px; }
+        .hidden { display: none; }
+        button { background: #3498db; color: white; border: none; padding: 12px 24px; font-size: 1.1em; font-weight: bold; cursor: pointer; border-radius: 5px; margin-top: 15px; transition: background 0.3s; width: 100%; }
+        button:hover { background: #2980b9; }
+        .question-block { margin-bottom: 20px; padding: 15px; background: #fdfdfd; border-left: 5px solid #3498db; border-radius: 5px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); }
+        .options label { display: block; margin: 8px 0; cursor: pointer; padding: 10px; background: #ecf0f1; border-radius: 4px; transition: background 0.2s; }
+        .options label:hover { background: #dcdde1; }
+        #loader { font-weight: bold; color: #e67e22; text-align: center; margin-top: 15px; font-size: 1.1em; }
+        .weak-point { color: #e74c3c; font-weight: bold; }
+        h1, h2, h3 { color: #2c3e50; }
+        #final-score { font-size: 2.5em; color: #27ae60; text-align: center; margin: 20px 0; }
+    </style>
+</head>
+<body>
+
+    <h1 style="text-align: center;">AI Exam Generator</h1>
+
+    <div id="upload-section" class="card">
+        <h3>Upload Study Materials (PDFs or Pictures)</h3>
+        <p style="font-size: 0.9em; color: #7f8c8d;">You can select multiple files at once. Max 200MB total.</p>
+        
+        <input type="file" id="file-upload" accept="application/pdf, image/png, image/jpeg, image/jpg, image/webp" multiple style="margin-bottom: 15px; width: 100%; padding: 10px; border: 2px dashed #bdc3c7;">
+        
+        <button onclick="uploadDocument()">Generate 60 Questions</button>
+        <p id="loader" class="hidden">Uploading & analyzing files... This may take a minute.</p>
+    </div>
+
+    <div id="exam-section" class="card hidden">
+        <h2 style="border-bottom: 2px solid #ecf0f1; padding-bottom: 10px;">Mock CBT Exam</h2>
+        <div id="questions-container"></div>
+        <button onclick="submitExam()" style="background: #27ae60;">Submit Exam & Get Score</button>
+    </div>
+
+    <div id="result-section" class="card hidden">
+        <h2 style="text-align: center;">Exam Complete!</h2>
+        <div id="final-score"></div>
+        
+        <div style="background: #fef9e7; padding: 15px; border-radius: 5px; margin-bottom: 20px;">
+            <h3 style="margin-top: 0; color: #d35400;">Areas for Improvement:</h3>
+            <ul id="weak-points-list" style="line-height: 1.6;"></ul>
+        </div>
+        
+        <button onclick="retakeExam()" style="background: #f39c12; margin-bottom: 10px;">Try Again (Same Questions)</button>
+        <button onclick="location.reload()" style="background: #7f8c8d;">Exit / Upload New Files</button>
+    </div>
+
+    <script>
+        let currentExamData = [];
+
+        async function uploadDocument() {
+            const fileInput = document.getElementById('file-upload');
+            if (fileInput.files.length === 0) {
+                alert("Please select at least one file.");
+                return;
+            }
+
+            let totalSize = 0;
+            const formData = new FormData();
+            
+            for (let i = 0; i < fileInput.files.length; i++) {
+                totalSize += fileInput.files[i].size;
+                // We changed the name to 'study_materials' to reflect multiple file types
+                formData.append("study_materials", fileInput.files[i]);
+            }
+
+            if (totalSize > 210 * 1024 * 1024) { 
+                alert("Total file size is too large. Max size is 200MB.");
+                return;
+            }
+
+            document.getElementById('loader').classList.remove('hidden');
+            document.querySelector('#upload-section button').disabled = true;
+
+            try {
+                const response = await fetch('/upload-and-generate', {
+                    method: 'POST',
+                    body: formData
+                });
+                
+                const data = await response.json();
+                if(response.ok) {
+                    currentExamData = data.exam;
+                    buildExamUI();
+                } else {
+                    alert("Error: " + data.error);
+                }
+            } catch (error) {
+                console.error("Upload failed", error);
+                alert("Failed to connect to the server. Make sure your Python backend is running.");
+            } finally {
+                document.getElementById('loader').classList.add('hidden');
+                document.querySelector('#upload-section button').disabled = false;
+            }
+        }
+
+        function buildExamUI() {
+            document.getElementById('upload-section').classList.add('hidden');
+            document.getElementById('exam-section').classList.remove('hidden');
+            
+            const container = document.getElementById('questions-container');
+            container.innerHTML = "";
+
+            currentExamData.forEach((q, index) => {
+                let html = `<div class="question-block" id="q-block-${index}">
+                                <p style="font-size: 1.1em; margin-top: 0;"><strong>${index + 1}. ${q.question}</strong></p>
+                                <p style="color: #7f8c8d; font-size: 0.9em; margin-bottom: 10px;">Topic: ${q.topic}</p>
+                                <div class="options">`;
+                q.options.forEach((opt, optIndex) => {
+                    html += `<label><input type="radio" name="question_${index}" value="${optIndex}"> ${opt}</label>`;
+                });
+                html += `</div></div>`;
+                container.innerHTML += html;
+            });
+        }
+
+        function submitExam() {
+            let score = 0;
+            let topicErrors = {};
+
+            currentExamData.forEach((q, index) => {
+                const selected = document.querySelector(`input[name="question_${index}"]:checked`);
+                
+                if (!topicErrors[q.topic]) topicErrors[q.topic] = { total: 0, wrong: 0 };
+                topicErrors[q.topic].total++;
+
+                if (selected && parseInt(selected.value) === q.answer) {
+                    score++;
+                } else {
+                    topicErrors[q.topic].wrong++;
+                }
+            });
+
+            showResults(score, topicErrors);
+        }
+
+        function showResults(score, topicErrors) {
+            document.getElementById('exam-section').classList.add('hidden');
+            document.getElementById('result-section').classList.remove('hidden');
+
+            const totalQ = currentExamData.length;
+            const percentage = ((score / totalQ) * 100).toFixed(1);
+            document.getElementById('final-score').innerText = `${score} / ${totalQ} (${percentage}%)`;
+
+            const weakList = document.getElementById('weak-points-list');
+            weakList.innerHTML = "";
+            let hasWeakPoints = false;
+
+            for (const [topic, data] of Object.entries(topicErrors)) {
+                if (data.wrong > 0) {
+                    hasWeakPoints = true;
+                    let errorRate = ((data.wrong / data.total) * 100).toFixed(0);
+                    weakList.innerHTML += `<li><span class="weak-point">${topic}:</span> Missed ${data.wrong} of ${data.total} questions (${errorRate}% error rate).</li>`;
+                }
+            }
+
+            if (!hasWeakPoints) {
+                weakList.innerHTML = "<li style='color: #27ae60; font-weight: bold;'>Perfect! You have no weak points in any topic.</li>";
+            }
+            window.scrollTo(0, 0);
+        }
+
+        function retakeExam() {
+            document.querySelectorAll('input[type="radio"]').forEach(radio => radio.checked = false);
+            document.getElementById('result-section').classList.add('hidden');
+            document.getElementById('exam-section').classList.remove('hidden');
+            window.scrollTo(0, 0);
+        }
+    </script>
+</body>
+</html>
